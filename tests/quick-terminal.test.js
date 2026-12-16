@@ -1,42 +1,58 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findLocal, folderName, session, sharedName, target } from "../mods/quick-terminal/session.js";
+import { confirms, endShell, findLocal, folderName, otherShells, session, sharedName, shellSet, target } from "../mods/quick-terminal/session.js";
 import { action, rebind, saveKey } from "../mods/quick-terminal/shortcut.js";
 
 const ok = value => ({ code: 0, stdout: JSON.stringify(value) });
 
 const shell = (cwd, folder) => ({ name: folder ? folderName(folder) : sharedName, cwd, folder });
 
-test("adopt the shell another open started under the same name", async () => {
+const terminal = (address, folder, extra = {}) => ({
+  address, name: folder === undefined ? sharedName : folderName(folder), state: "live",
+  labels: { mod: "quick-terminal", ...(folder === undefined ? {} : { folder }) }, ...extra
+});
+const summary = ({ labels, ...fields }) => fields;
+
+test("adopt the owned shell another open started, using get for labels", async () => {
+  const winner = terminal("t4");
   const hc = async args => {
     if (args[0] === "run") return { code: 1, stderr: "name taken" };
-    assert.deepEqual(args, ["ls", "--json", "--label", "mod=quick-terminal"]);
-    return ok({ terminals: [{ address: "rpi/t1", name: sharedName }, { address: "t3", name: folderName("/a") },
-      { address: "t4", name: sharedName }] });
+    if (args[0] === "ls") {
+      assert.deepEqual(args, ["ls", "--json", "--label", "mod=quick-terminal"]);
+      return ok({ terminals: [terminal("rpi/t1"), terminal("t2", undefined, { state: "finished" }),
+        terminal("t3", "/a"), winner].map(summary) });
+    }
+    assert.deepEqual(args, ["get", "--json", "t4"]);
+    return ok(winner);
   };
   assert.equal(await session(hc, shell("/elsewhere")), "t4");
 });
 
-test("keep the shared shell and folder shells apart", async () => {
-  const runs = [];
+test("verify the new folder shell before using its address", async () => {
+  const created = terminal("t9", "/repo/web");
   const hc = async args => {
-    assert.equal(args[0], "run");
-    runs.push(args);
-    return ok({ address: "t9" });
+    if (args[0] === "run") {
+      assert.deepEqual(args, ["run", "--bg", "--json", "--no-parent", "--rm", "--name", created.name,
+        "--label", "mod=quick-terminal", "--label", "folder=/repo/web", "--cwd", "/repo/web"]);
+      return ok(summary(created));
+    }
+    assert.deepEqual(args, ["get", "--json", "t9"]);
+    return ok(created);
   };
   assert.equal(await session(hc, shell("/repo/web", "/repo/web")), "t9");
-  assert.deepEqual(runs[0], ["run", "--bg", "--json", "--no-parent", "--rm", "--name", folderName("/repo/web"),
-    "--label", "mod=quick-terminal", "--label", "folder=/repo/web", "--cwd", "/repo/web"]);
+  await assert.rejects(session(async args => args[0] === "run" ? ok(summary(created))
+    : ok({ ...created, labels: {} }), shell("/repo/web", "/repo/web")), /could not be verified/);
 });
 
 test("two concurrent opens converge on one owned shell", async () => {
-  let address;
+  let created;
   const hc = async args => {
-    if (args[0] === "ls") return ok({ terminals: address ? [{ address, name: sharedName }] : [] });
+    if (args[0] === "ls") return ok({ terminals: [summary(created)] });
+    if (args[0] === "get") return ok(created);
     assert.deepEqual(args.slice(-2), ["--cwd", "/path with spaces"]);
-    if (address) return { code: 1, stderr: "name taken" };
-    address = "t42";
-    return ok({ address });
+    if (created) return { code: 1, stderr: "name taken" };
+    created = terminal("t42");
+    return ok(summary(created));
   };
   const spec = shell("/path with spaces");
   assert.deepEqual(await Promise.all([session(hc, spec), session(hc, spec)]), ["t42", "t42"]);
@@ -44,17 +60,75 @@ test("two concurrent opens converge on one owned shell", async () => {
 
 test("report an unavailable folder without adopting another terminal", async () => {
   const hc = async args => args[0] === "ls"
-    ? ok({ terminals: [{ address: "t5", name: folderName("/other") }] })
+    ? ok({ terminals: [summary(terminal("t5", "/other"))] })
     : { code: 1, stderr: "missing folder" };
   await assert.rejects(session(hc, shell("/gone", "/gone")), /missing folder/);
 });
 
-test("find a live local shell by name without hc", () => {
-  const list = [{ address: "rpi/t1", name: sharedName }, { address: "t2", name: sharedName, state: "exited" },
-    { address: "t3", name: folderName("/a") }, { address: "t4", name: sharedName, state: "live" }];
-  assert.equal(findLocal(list, sharedName), "t4");
-  assert.equal(findLocal(list, folderName("/a")), "t3");
-  assert.equal(findLocal(list, folderName("/b")), undefined);
+const collisionA = "/repo/1pmgcph", collisionB = "/repo/iztgum";
+
+test("reject a hash collision and a same-name terminal without the mod label", async () => {
+  const spec = shell(collisionA, collisionA);
+  const collision = terminal("t5", collisionB);
+  assert.equal(spec.name, collision.name);
+  for (const foreign of [collision, { ...collision, labels: { folder: collisionA } }]) {
+    assert.equal(findLocal([foreign], spec), undefined);
+    const hc = async args => {
+      if (args[0] === "run") return { code: 1, stderr: "name taken" };
+      if (args[0] === "ls") return ok({ terminals: [summary(foreign)] });
+      assert.deepEqual(args, ["get", "--json", "t5"]);
+      return ok(foreign);
+    };
+    await assert.rejects(session(hc, spec), /name taken/);
+    await assert.rejects(endShell(hc, foreign.address, spec), /no longer a matching/);
+  }
+});
+
+test("find only live local shells with the expected name and labels", () => {
+  const list = [terminal("rpi/t1"), terminal("t2", undefined, { state: "finished" }),
+    terminal("t3", "/a"), terminal("t4", undefined, { state: undefined }),
+    terminal("t5", "/a", { name: sharedName }), terminal("t6", undefined, { labels: {} }), terminal("t7")];
+  assert.equal(findLocal(list, shell("/home")), "t7");
+  assert.equal(findLocal(list, shell("/a", "/a")), "t3");
+  assert.equal(findLocal(list, shell("/b", "/b")), undefined);
+  assert.deepEqual(otherShells(list, "t7").map(term => term.address), ["t3"]);
+});
+
+test("confirm only the same set of shells before the deadline", () => {
+  const first = terminal("t1", collisionA), second = terminal("t2");
+  const pending = { targets: shellSet([first, second]), until: 5000 };
+  assert.equal(confirms(undefined, pending.targets, 1000), false);
+  assert.equal(confirms(pending, shellSet([second, first]), 4999), true);
+  assert.equal(confirms(pending, pending.targets, 5000), false);
+  assert.equal(confirms(pending, shellSet([first]), 1000), false);
+  assert.equal(confirms(pending, shellSet([first, terminal("t3")]), 1000), false);
+  assert.equal(confirms(pending, shellSet([terminal("t1", collisionB), second]), 1000), false);
+});
+
+test("recheck ownership before kill and report nonzero and rejected kills", async () => {
+  const current = terminal("t1");
+  const spec = shell("/home");
+  for (const changed of [{ ...current, state: "finished" }, terminal("t9"), terminal("t1", "/a")]) {
+    await assert.rejects(endShell(async args => {
+      assert.deepEqual(args, ["get", "--json", "t1"]);
+      return ok(changed);
+    }, "t1", spec), /no longer a matching/);
+  }
+  const attempts = [
+    [() => ok({})],
+    [() => ({ code: 1, stderr: "permission denied" }), /exit 1.*permission denied/],
+    [() => ({ code: 2, stdout: "" }), /exit 2/],
+    [() => { throw new Error("core unavailable"); }, /core unavailable/]
+  ];
+  for (const [kill, error] of attempts) {
+    const hc = async args => {
+      if (args[0] === "get") return ok(current);
+      assert.deepEqual(args, ["kill", "t1"]);
+      return kill();
+    };
+    if (error) await assert.rejects(endShell(hc, "t1", spec), error);
+    else await endShell(hc, "t1", spec);
+  }
 });
 
 test("name folder shells stably within hc's limits", () => {

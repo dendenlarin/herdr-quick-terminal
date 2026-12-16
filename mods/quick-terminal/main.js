@@ -1,8 +1,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Checkbox } from "gpui-base";
-import { appHome, closeOverlay, exec, focused, hc, home, keys, openOverlay, pickFolder, props,
+import { appHome, checking, closeOverlay, exec, focused, hc, home, keys, openOverlay, pickFolder, props,
   readTextFile, setShared, shared, spaces, terminals, theme, window, writeTextFile } from "herdr";
-import { findLocal, session, sharedName, target } from "./session.js";
+import { confirms, endShell, findLocal, otherShells, ownsShell, session, sharedName, shellSet, target } from "./session.js";
 import { action, reserved, saveKey } from "./shortcut.js";
 
 const repo = "https://github.com/dendenlarin/herdr-quick-terminal";
@@ -10,7 +10,7 @@ const folderSetting = "quick-terminal.folder";
 const followSetting = "quick-terminal.follow";
 const folder = () => shared(folderSetting) || home();
 const follows = () => shared(followSetting) === true;
-const quickShells = () => terminals().filter(t => t.labels?.mod === "quick-terminal" && !t.address.includes("/"));
+const confirmMs = 5000;
 const icon = name => "mods/quick-terminal/" + name + ".svg";
 const message = error => error?.message ?? String(error);
 
@@ -52,7 +52,7 @@ export default class QuickTerminal extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     const p = props() ?? {};
-    if (p.overlay && !p.role) {
+    if (!checking() && p.overlay && !p.role) {
       this.start(cx, target({ follow: follows(), focused: focused(), terminals: terminals(), startFolder: folder() }));
     }
   }
@@ -61,28 +61,28 @@ export default class QuickTerminal extends View {
   // A live shell comes from Herdr's in-memory terminals() at once; hc runs only to start one.
   start(cx, spec) {
     if (this.busy) return;
-    const live = findLocal(terminals(), spec.name);
-    if (live) return this.show(live);
+    const live = findLocal(terminals(), spec);
+    if (live) return this.show(live, spec);
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
       try {
         const terminal = await session(hc, spec);
-        if (!this.closed) this.show(terminal);
+        if (!this.closed) this.show(terminal, spec);
       } catch (error) { this.error = message(error); }
       this.busy = false;
       cx.notify();
     });
   }
 
-  show(terminal) {
+  show(terminal, spec) {
     this.error = "";
     const space = spaces().find(s => s.id === focused()?.space);
     this.child = openOverlay({
       kind: "dialog", modal: true, width: 0.7, height: 0.6,
       layout: { type: "column", resizable: false, children: [
         { type: "block", size: { px: 34 }, content: { mod: "quick-terminal",
-          props: { role: "header", terminal, owner: props().overlay, remote: Boolean(space?.machine) } } },
+          props: { role: "header", terminal, spec, owner: props().overlay, remote: Boolean(space?.machine) } } },
         { type: "block", content: { terminal } }
       ] }
     });
@@ -118,7 +118,7 @@ export default class QuickTerminal extends View {
       .child(iconButton("settings", "settings", () => {
         if (this.child) closeOverlay(this.child);
         this.child = openOverlay({ mod: "quick-terminal", kind: "dialog", width: 390,
-          props: { role: "settings", terminal: p.terminal } });
+          props: { role: "settings", terminal: p.terminal, spec: p.spec } });
       }, "Quick Terminal settings"))
       .child(iconButton("hide", "close", () => closeOverlay(p.overlay), "Hide terminal"));
   }
@@ -157,10 +157,55 @@ export default class QuickTerminal extends View {
     });
   }
 
+  endOthers(cx, current, shown) {
+    if (this.ending || this.closed) return;
+    const others = otherShells(terminals(), current);
+    const targets = shellSet(others);
+    const confirmation = this.confirmation;
+    this.confirmation = undefined;
+    if (!others.length || targets !== shown) {
+      cx.notify();
+      return;
+    }
+    if (confirms(confirmation, targets)) {
+      this.endShells(cx, others.map(term => ({
+        address: term.address, spec: { name: term.name, folder: term.labels.folder }
+      })));
+      return;
+    }
+    const pending = { targets, until: Date.now() + confirmMs };
+    this.confirmation = pending;
+    cx.timer.after(confirmMs, cx => {
+      if (this.closed || this.confirmation !== pending) return;
+      this.confirmation = undefined;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  endShells(cx, shells) {
+    if (this.ending || this.closed) return;
+    this.ending = true;
+    this.confirmation = undefined;
+    this.error = "";
+    cx.notify();
+    cx.spawn(async cx => {
+      const errors = [];
+      for (const { address, spec } of shells) {
+        try { await endShell(hc, address, spec); }
+        catch (error) { errors.push(message(error)); }
+      }
+      this.ending = false;
+      this.error = errors.join("\n");
+      cx.notify();
+    });
+  }
+
   settings(p, t) {
     const mine = keys().filter(k => k.action === action);
     const binding = mine.find(k => k.section === "global") ?? mine[0];
-    const live = terminals().some(item => item.address === p.terminal);
+    const list = terminals();
+    const live = ownsShell(list.find(item => item.address === p.terminal), p.spec);
     const row = (label, value) => h_flex().items_center().justify_between().child(label).child(value);
     let root = v_flex().id("settings").track_focus(this.handle)
       .on_key_down((e, cx) => {
@@ -183,7 +228,11 @@ export default class QuickTerminal extends View {
       }
     }
     const follow = follows();
-    const others = quickShells().filter(item => item.address !== p.terminal);
+    const others = otherShells(list, p.terminal);
+    const targets = shellSet(others);
+    if (this.confirmation?.targets !== targets) this.confirmation = undefined;
+    const confirm = confirms(this.confirmation, targets);
+    const endOthers = "End " + others.length + (others.length === 1 ? " other" : " others");
     const check = Checkbox.new("follow").checked(follow)
       .flex().items_start().gap(10).px(8).py(7).mx(-8).rounded(6).cursor_pointer()
       .hover(s => s.bg(t.hover))
@@ -208,11 +257,11 @@ export default class QuickTerminal extends View {
       .when(Boolean(this.recording), el => el.child(div().text_size(12).text_color(t.dim)
         .child("Esc cancels. Saving rewrites keys.json: Herdr then stops adding its new default shortcuts to it.")))
       .when(live || others.length > 0, el => el.child(row("Shell", h_flex().gap(2)
-        .when(others.length > 0, el => el.child(button("others", "End " + others.length + (others.length === 1 ? " other" : " others"), () => {
-          for (const item of others) hc(["kill", item.address]).catch(() => {});
-        }, "Close the other Quick Terminal shells: " + others.map(item => displayPath(item.foreground?.cwd || item.cwd || "")).join(", "))))
-        .when(live, el => el.child(button("end", "End shell", () => {
-          hc(["kill", p.terminal]).catch(() => {});
+        .when(others.length > 0, el => el.child(button("others", confirm ? "Confirm: " + endOthers : endOthers,
+          (_e, cx) => this.endOthers(cx, p.terminal, targets),
+          "Close the other Quick Terminal shells: " + others.map(item => displayPath(item.foreground?.cwd || item.cwd || "")).join(", "))))
+        .when(live, el => el.child(button("end", "End shell", (_e, cx) => {
+          this.endShells(cx, [{ address: p.terminal, spec: p.spec }]);
         }, "Close this shell. The next open starts a fresh one."))))))
       .when(Boolean(this.error), el => el.child(div().text_size(12).text_color(t.blocked).child(this.error)));
   }

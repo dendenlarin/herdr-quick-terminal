@@ -27,7 +27,7 @@ No daemon, no layout edits — one shortcut and a shell that stays alive.
 
 ## Install
 
-Needs Herdr 0.1.13+ with herdr-core. Tested with Herdr 0.1.13 and 0.1.16 on macOS.
+Validated with the Herdr 0.1.21 mod checker and herdr-core 0.1.23 on macOS.
 
 Ask the agent running in Herdr:
 
@@ -61,7 +61,7 @@ herdr-app status
 
 ## What it touches
 
-- **Runs** your login shell through herdr-core (`hc run`), named `herdr-quick-terminal` and labelled `mod=quick-terminal`. With the folder option each folder gets its own shell, named `quick-terminal-<hash>` and labelled `folder=<path>`. **End shell** and **End N others** run `hc kill` on them.
+- **Runs** your login shell through herdr-core (`hc run`), named `herdr-quick-terminal` and labelled `mod=quick-terminal`. With the folder option each folder gets its own shell, named `quick-terminal-<hash>` and labelled `folder=<path>`. **End shell** and **End N others** verify the live local shell's name and labels before running `hc kill`. Settings show any errors.
 - **Stores** the starting folder and the folder option in Herdr's shared settings as `quick-terminal.folder` and `quick-terminal.follow`.
 - **Writes `keys.json`** only when you record a shortcut in settings. After that edit Herdr treats the whole file as yours and stops adding its new default shortcuts to it; add those by hand.
 - **Opens** the GitHub page in your browser when you click its icon in settings.
@@ -74,7 +74,8 @@ Type `exit` if you want to end the shell. Remove the binding whose action is `mo
 ## Good to know
 
 - The shell always runs on this computer. With the folder option, a terminal on another machine, or no terminal in focus, opens the shared shell in the starting folder.
-- Folder shells stay alive until you end them: settings show **End N others** when more than one is open.
+- Folder shells stay alive until you end them. Click **End N others** and confirm within five seconds while the same shells are listed.
+- A name conflict can prevent Quick Terminal from opening a shell. The error appears in the launcher.
 - A reboot or a herdr-core restart ends the shell; scrollback is bounded by herdr-core, command history follows your shell.
 - With a non-Latin keyboard layout (Russian, Greek…) `` Ctrl+` `` may not match: record the shortcut in settings with the layout you type in.
 - Recording a shortcut rejects chords used anywhere in `keys.json`, including the first key of a sequence. `ctrl-alt-shift-escape` is Herdr's escape hatch and can't be taken.
@@ -83,4 +84,4 @@ Type `exit` if you want to end the shell. Remove the binding whose action is `mo
 
 `main.js` picks its view from `props().role`: none is the launcher, `header` the bar above the terminal, `settings` the dialog. `session.js` finds or starts the shell; `shortcut.js` edits `keys.json`. Run `npm test` (Node 20+, no packages) for the session and shortcut logic, then `herdr-app check mods/quick-terminal` and the checks in [RECIPE.md](RECIPE.md) in a live window.
 
-MIT License
+[MIT License](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES) for icon credits.
