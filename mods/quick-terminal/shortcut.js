@@ -23,15 +23,17 @@ export function rebind(bindings, key) {
   return updated;
 }
 
-// Returns false when `key` already was the shortcut, so keys.json stays untouched.
-export async function saveKey(path, key, read, write) {
+// A read (including the retry) can finish after Escape or after the dialog closed.
+export async function saveKey(path, key, read, write, active = () => true) {
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (!active()) return false;
     const previous = await read(path);
     if (previous === null) throw new Error("Open Herdr once to create keys.json.");
     const bindings = JSON.parse(previous);
     if (owned(bindings.global?.[key])) return false;
     const updated = rebind(bindings, key);
     try {
+      if (!active()) return false;
       await write(path, JSON.stringify(updated, null, 2) + "\n", previous);
       return true;
     } catch (error) {

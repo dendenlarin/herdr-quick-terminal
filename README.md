@@ -9,79 +9,77 @@
 [![Herdr mod](https://img.shields.io/badge/Herdr-mod-5b7cfa)](https://herdr.dev/mods)
 [![MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-<img src="preview.gif" alt="Quick Terminal opening in the folder of each tab, then back with its output kept" width="780">
+<img src="preview.gif" alt="Finding a running API monitor and moving it to a tab with its output intact" width="840">
+
+[Static preview](preview.png)
 
 </div>
 
-A mod for [Herdr](https://herdr.dev), the desktop app for running coding agents side by side. Press a shortcut in any space and a shell opens in the middle of the window. Run a command, hide it and carry on; open it again and the output, folder and half-typed command are where you left them.
+Press your shortcut in [Herdr](https://herdr.dev) to bring up a shell. Start a build, hide it, and switch projects. Click the path in the header to find that build again. Quick Terminal reopens the running program with its output, working directory and unfinished input intact.
 
-No daemon, no layout edits — one shortcut and a shell that stays alive.
+## Use it
 
-## How it works
+- **Show or hide** with your existing shortcut or **Quick Terminal** in the command palette. The demo uses a custom ⌘J binding. The sample below uses `` Ctrl+` ``. The × button hides the window. Esc inside the terminal goes to the program, including Vim and fzf.
+- **Find a session** by clicking the header path. Search the starting folder, current folder, program or terminal ID. Use ↑ and ↓, then Enter, or click a row. Esc closes just the picker. A check mark identifies the current session.
+- **Move to tab** gives the same live terminal a regular tab. **Go to tab** focuses its existing pane. A session in a tab still appears in the picker and is protected from Quick Terminal's end actions.
+- **Change the starting folder or shortcut** behind the gear. A new starting folder applies to the next shared shell. It never changes the directory of a running program.
 
-- **Show or hide** with the same shortcut (`` Ctrl+` `` by default). The × in the header hides it too. Escape goes to the program in the terminal, so Vim and pickers keep working.
-- **One shell for every space.** It runs in herdr-core on this computer, so it survives switching spaces and reopening Herdr. In a space on another machine the header says **Local**.
-- **Or one per project.** Tick **Open in the focused terminal's folder** in settings: the terminal opens in the folder of the terminal you were in, and each folder keeps its own shell. Come back to a project and its output is still there.
-- **Settings** behind the gear: the folder mode, the starting folder (your home folder at first), the shortcut, and **End shell** to start over. A new starting folder applies to the next shell.
-- **Finish** with `exit` or End shell: the next open starts a fresh shell in the starting folder.
+## Choose where shells run
+
+By default, every space shares one shell on this computer. The header says **Local**, even in a remote space. The starting folder defaults to your home directory.
+
+Turn on **Open in the focused terminal's folder** to keep a shell for each project. For example, open in `~/api`, change to `~/api/services` and start a server. Opening from `~/api` again returns to the server. Both paths work in search. If the focused terminal has no usable folder on the selected machine, the shared shell opens.
+
+Turn on **Use the current space's machine** to work on a configured remote machine. Reopen Quick Terminal to apply the change. The header shows **Remote ·** followed by the host. Each machine has its own shared shell, folder sessions and search results. A remote shared shell starts in the remote home directory. If Herdr cannot verify the machine or reach it, Quick Terminal shows an error and stays on that machine.
+
+## End a shell
+
+Use `exit` at a prompt, or choose **End** in the picker or **End shell** in settings and confirm within five seconds. **End N others** in settings covers only eligible shells on the same machine and always skips the one on screen. Hover to check the list.
+
+**Protected** means the foreground is busy or unknown, or a dependent terminal is still running. Return to that session to finish the work. **In tab** sessions are managed in their regular tabs. The mod checks ownership, program and PID again before ending each shell. A shell at a prompt can still have background jobs, so check those first. No session expires with age.
 
 ## Install
 
-Validated with the Herdr 0.1.21 mod checker and herdr-core 0.1.23 on macOS.
+Checked with Herdr 0.1.21 and herdr-core 0.1.23 on macOS.
 
-Ask the agent running in Herdr:
+Ask your agent in Herdr to install the mod.
 
 ```text
-Read ~/.config/herdr-app/AGENTS.md, then install
+Read ~/.config/herdr-app/AGENTS.md and install
 https://github.com/dendenlarin/herdr-quick-terminal using its RECIPE.md.
-Preserve my key bindings.
+Preserve my existing shortcuts.
 ```
 
-It copies the mod and adds the shortcut from `keys.json` if the chord is free.
-
 <details>
-<summary>By hand</summary>
+<summary>Install by hand</summary>
 
-Copy `mods/quick-terminal/` into your app home's `mods/` directory (default `~/.config/herdr-app`, or `$HERDR_APP_HOME`). Write `mod.json` before the other files on a running app, and back up an existing copy when upgrading.
+Copy `mods/quick-terminal/` into the `mods/` directory in `$HERDR_APP_HOME` (default `~/.config/herdr-app`). Back up an existing copy when upgrading. On a running app, write `mod.json` first so Herdr leaves the layout alone.
 
-Add the shortcut **inside the existing `global` object** of the app home's `keys.json`, after checking that no section uses the chord already:
+```sh
+herdr-app check "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/quick-terminal"
+herdr-app status
+```
+
+Open **Quick Terminal** from the palette. You can also use `herdr-app do mod.open --name quick-terminal`. To add the sample shortcut, ensure the chord is free in every section of your app's `keys.json`, then merge this entry into the existing `global` object.
 
 ```json
 "ctrl-`": "mod.open:quick-terminal"
-```
-
-Or skip it: open the terminal with `herdr-app do mod.open --name quick-terminal` and record a shortcut in its settings.
-
-```sh
-herdr-app check ~/.config/herdr-app/mods/quick-terminal
-herdr-app status
 ```
 
 </details>
 
 ## What it touches
 
-- **Runs** your login shell through herdr-core (`hc run`), named `herdr-quick-terminal` and labelled `mod=quick-terminal`. With the folder option each folder gets its own shell, named `quick-terminal-<hash>` and labelled `folder=<path>`. **End shell** and **End N others** verify the live local shell's name and labels before running `hc kill`. Settings show any errors.
-- **Stores** the starting folder and the folder option in Herdr's shared settings as `quick-terminal.folder` and `quick-terminal.follow`.
-- **Writes `keys.json`** only when you record a shortcut in settings. After that edit Herdr treats the whole file as yours and stops adding its new default shortcuts to it; add those by hand.
-- **Opens** the GitHub page in your browser when you click its icon in settings.
-- No network, no background helper, no layout or agent changes.
+- The mod runs the selected machine's default shell through herdr-core. Live sessions carry `mod=quick-terminal` and the name `herdr-quick-terminal` or `quick-terminal-<hash>`. Folder sessions also carry `folder=<path>`. Hiding the overlay keeps the terminal alive.
+- Herdr stores the local starting folder, folder mode and machine preference in `quick-terminal.folder`, `quick-terminal.follow` and `quick-terminal.remote`. Both switches default to off.
+- Recording a shortcut checks every section of `keys.json`, including sequence prefixes. Esc cancels a pending recording. Saving rewrites the file, after which Herdr stops merging in new default shortcuts. On non-Latin keyboards, record the shortcut with your usual layout.
+- **Move to tab** asks Herdr to keep that terminal. A new tab with the generated terminal name can take the current folder's name. Existing tabs retain their names.
+- The GitHub button opens this repository in your browser. The mod needs no separate service or layout changes.
 
-## Uninstall
-
-Type `exit` if you want to end the shell. Remove the binding whose action is `mod.open:quick-terminal` from `keys.json`, then delete `mods/quick-terminal/`. The saved folder setting is harmless and is reused if you reinstall.
-
-## Good to know
-
-- The shell always runs on this computer. With the folder option, a terminal on another machine, or no terminal in focus, opens the shared shell in the starting folder.
-- Folder shells stay alive until you end them. Click **End N others** and confirm within five seconds while the same shells are listed.
-- A name conflict can prevent Quick Terminal from opening a shell. The error appears in the launcher.
-- A reboot or a herdr-core restart ends the shell; scrollback is bounded by herdr-core, command history follows your shell.
-- With a non-Latin keyboard layout (Russian, Greek…) `` Ctrl+` `` may not match: record the shortcut in settings with the layout you type in.
-- Recording a shortcut rejects chords used anywhere in `keys.json`, including the first key of a sequence. `ctrl-alt-shift-escape` is Herdr's escape hatch and can't be taken.
+To uninstall, finish any sessions you want to end, remove the `mod.open:quick-terminal` binding if present, and delete the mod directory. Removing the files leaves live programs and saved preferences in place.
 
 ## Development
 
-`main.js` picks its view from `props().role`: none is the launcher, `header` the bar above the terminal, `settings` the dialog. `session.js` finds or starts the shell; `shortcut.js` edits `keys.json`. Run `npm test` (Node 20+, no packages) for the session and shortcut logic, then `herdr-app check mods/quick-terminal` and the checks in [RECIPE.md](RECIPE.md) in a live window.
+Run `npm test` with Node.js 20.6 or newer. The dependency-free tests use simulated terminals and Herdr callbacks. See [RECIPE.md](RECIPE.md) for the UI, host checks, recovery behavior and verification steps.
 
 [MIT License](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES) for icon credits.
