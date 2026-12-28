@@ -1,5 +1,8 @@
 {
   "place": "none",
   "title": "Quick Terminal",
+  "palette": [
+    { "title": "Quick Terminal", "command": "mod.open", "args": { "name": "quick-terminal" }, "words": "shell sessions toggle" }
+  ],
   "overlay": { "kind": "window", "width": 380, "frame": "none" }
 }

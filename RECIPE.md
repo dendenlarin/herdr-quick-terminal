@@ -1,68 +1,96 @@
 # Quick Terminal
 
-Validated with the Herdr 0.1.21 mod checker and herdr-core 0.1.23 on macOS.
-
-One shell for the whole window, a shortcut away: `mod.open:quick-terminal` (`` ctrl-` ``) opens a centered terminal over whatever space is shown; the same shortcut hides it. The shell lives in herdr-core, so hiding it, switching spaces or reopening Herdr keeps its output, folder and half-typed command. A gear in its header sets the starting folder and the shortcut, and can switch to one shell per folder: the terminal then opens in the folder of the terminal you were in.
+Quick Terminal opens a live herdr-core shell over the current Herdr window. The same shortcut hides it. Click its path to find another running session or move the current program into a tab.
 
 ![Quick Terminal](preview.png)
 
-## What you see
+## Install or upgrade
 
-- **Dialog**: a modal `dialog` overlay, 70% of the window wide and 60% high, centered, the window dimmed behind it. A column, not resizable:
-  - **Header**, 34px, `chrome` background, 1px `border` along the bottom, 10px left / 5px right padding, gap 6, 12px text: a 15px terminal icon (`terminal.svg`) in `accent`; `Local` in `muted` when the shown space is on another machine; the shell's current folder in `foreground`, home shortened to `~`, truncated, filling the row; two 24px icon buttons, radius 5, 14px icons in `muted` (`hover` background and `foreground` on hover): gear (`settings.svg`, tooltip `Quick Terminal settings`) and × (`close.svg`, tooltip `Hide terminal`).
-  - **Terminal**: the shell, filling the rest.
-- **Settings**, a `dialog` 390px wide over it, `popover` background, 16px padding, gap 12, 13px text, rows with the label left and a text button right (12px `muted`, 8px/4px padding, radius 5, `hover` on hover):
-  - `Quick Terminal` semibold, a 24px GitHub icon button (`github.svg`, tooltip `Quick Terminal on GitHub`) and `Done`.
-  - A checkbox row (`Checkbox` from gpui-base), 8px/7px padding, radius 6, `hover` background: a 16px box, radius 4, 1px border (`accent` when on, `muted` off), `accent` fill with a 12px `check.svg` in `background` when on; beside it `Open in the focused terminal's folder` and under it, 12px `dim`, `Each folder keeps its own shell.`
-  - `Starting folder` (`Fallback folder` while the checkbox is on): the folder with `~` for home (tooltip: the full path; while on, prefixed `Used when the focused terminal is remote or has no folder: `).
-  - `Shortcut`: the bound chord as written in keys.json (`` ctrl-` ``), `Set shortcut` when none, `Press shortcut…` while recording. While recording, a 12px `dim` note: `Esc cancels. Saving rewrites keys.json: Herdr then stops adding its new default shortcuts to it.`
-  - `Shell`: `End N others` while other Quick Terminal shells on this computer are live (tooltip lists their folders), with a five-second `Confirm: End N others` step, and `End shell` (tooltip `Close this shell. The next open starts a fresh one.`) while this one is live.
-  - Errors in 12px `blocked` at the bottom.
-- **Can't start** (the starting folder is gone, herdr-core is down): a card in place of the dialog, `popover`, radius 10, 14px padding, gap 8, 13px text: `Could not open Quick Terminal` semibold, the folder in `muted`, the error in 12px, then buttons `Choose folder`, `Open in home`, `Close`.
+1. Read the installed `AGENTS.md` in the Herdr app home. Use `$HERDR_APP_HOME` when set, otherwise `~/.config/herdr-app`. Back up any existing Quick Terminal files before replacing them.
+2. Copy the contents of `mods/quick-terminal/` to `mods/quick-terminal/` there. Write `mod.json` first. Its `"place": "none"` keeps Herdr from docking the new mod. Copy the JavaScript and SVG files. Herdr generates the type declarations and editor configuration.
+3. Preserve existing shortcuts. The command palette already includes **Quick Terminal** through `mod.open` with `{ "name": "quick-terminal" }`. The repository's `keys.json` is an optional sample. If a shortcut is wanted and none exists for this mod, check every section for conflicts, including the first chord of a sequence. Merge the free entry into `global` and preserve the rest of the file. The sample uses `` Ctrl+` ``. Editing `keys.json` ends automatic additions of new default shortcuts.
+4. Run the checker and inspect the app status when installing into a running window.
 
-## How it behaves
+```sh
+herdr-app check "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/quick-terminal"
+herdr-app status
+```
 
-- **Shortcut**: `mod.open` toggles the mod's launcher overlay, a frameless `window` that draws nothing; opening it finds or starts the shell and opens the dialog, closing it closes the dialog. Closing the dialog with × or the shell ending closes the launcher too (Esc goes to the shell, never closes the dialog), and Herdr gives focus back to the pane underneath. The terminal gets the keyboard when the dialog opens.
-- **Which shell**, decided when the shortcut is pressed: with the checkbox off (shared `quick-terminal.follow`, default off), the shared shell `herdr-quick-terminal` in the starting folder. With it on, the focused terminal's folder (`focused().cwd`, else its `foreground.cwd`, else `cwd`) and the shell named `quick-terminal-<fnv1a32 of the path, 8 hex>`, labelled `folder=<path>`; no focused terminal, a remote one (`machine/tN`) or no folder → the shared shell.
-- **Finding it** uses Herdr's live local `terminals()` first. The name and `labels.mod` must match, and folder shells require the exact `labels.folder` path. When no match is present, start with `hc run --bg --json --no-parent --rm --name <name> --label mod=quick-terminal [--label folder=<path>] --cwd <folder>` and verify the returned address with `hc get --json`. If a concurrent open takes the name, use `hc ls --json --label mod=quick-terminal` to find the candidate and `hc get --json` to verify its ownership. An occupied name with mismatched ownership shows an error.
-- **Header folder** follows the shell live (`foreground.cwd`, else `cwd`).
-- **Starting folder**: the native folder picker; stored in shared `quick-terminal.folder`; applies to the next shared shell, never moves the current one. The can't-start card's buttons open the shared shell in the chosen folder or home.
-- **Recording a shortcut**: click the shortcut button, press a chord with `ctrl`, `alt` or `cmd`, or a function key. Esc cancels. Chords already bound in Herdr would run their action first, so while recording they are bound in the settings' key context to recorder actions instead. Every chord then goes through the same check against keys.json read fresh: one used in any section, also as the first key of a sequence, shows `<chord> is already assigned in <section>. Press another shortcut.` and recording goes on; the current shortcut ends recording without writing. Otherwise the mod's bindings in every section are removed and `"<chord>": "mod.open:quick-terminal"` is added to `global`, written only if the file hasn't changed since it was read (one retry after a concurrent change).
-- **End shell** checks the shell's ownership again with `hc get --json` before `hc kill`. The dialog, header and settings close when the shell ends. **End N others** needs a second click within five seconds with the same set of shells. Each target gets the same ownership check before it is ended. Settings show command errors, including nonzero exits.
-- No agent statuses: the shell is a plain program.
+Herdr 0.1.21 and herdr-core 0.1.23 on macOS were used for the checker and CLI contract checks.
 
-## Built from
+## Interaction
 
-- **Mod** `mods/quick-terminal/`: `mod.json` `{ "place": "none", "title": "Quick Terminal", "overlay": { "kind": "window", "width": 380, "frame": "none" } }`; `main.js`, one `View` with three roles by `props().role`: none (the launcher, also the can't-start card), `header`, `settings`; `session.js` (`target` picks the shell, `folderName`, `session` finds or starts it through `hc`); `shortcut.js` (`rebind`, `saveKey`); icons `terminal.svg`, `settings.svg`, `close.svg`, `github.svg`, `check.svg` (Lucide).
-- **Dialog**: `openOverlay({ kind: "dialog", modal: true, width: 0.7, height: 0.6, layout: { type: "column", resizable: false, children: [{ type: "block", size: { px: 34 }, content: { mod: "quick-terminal", props: { role: "header", terminal, spec, owner, remote } } }, { type: "block", content: { terminal } }] } })`, where `owner` is the launcher's `props().overlay` and `remote` is whether the focused space has a `machine`. Settings: `openOverlay({ mod: "quick-terminal", kind: "dialog", width: 390, props: { role: "settings", terminal, spec } })`.
-- **Cleanup**: `close()` of the launcher closes the dialog; `close()` of the header closes the settings and the launcher.
-- **herdr**: `hc` (`ls --json --label`, `run`, `get`, `kill`), `terminals`, `focused`, `spaces`, `keys`, `openOverlay` / `closeOverlay`, `props`, `shared` / `setShared` (`quick-terminal.folder`, `quick-terminal.follow`), `pickFolder`, `readTextFile` / `writeTextFile` (`<appHome>/keys.json`), `appHome`, `home`, `theme`, `window` and `exec` (`open` / `xdg-open` / `cmd /c start` for the GitHub link); `cx.bind_keys`, `key_context`, `on_action`, `on_key_down`.
-- **keys.json** at the repo root: `{ "global": { "ctrl-`": "mod.open:quick-terminal" } }`.
-- `Checkbox` from gpui-base (`checked`, `on_change`).
-- Tests: `npm test` (Node 20+, `node:test`) for `session.js` and `shortcut.js`.
+The shortcut or palette command toggles the frameless launcher. It looks up the shell synchronously in `terminals()`. Only a miss needs an `hc` call. The launcher shows a centered modal terminal dialog at 70% of the window width and 60% of the height. The terminal takes the keyboard. Escape reaches its program. The shortcut or × hides the overlay and leaves the shell running.
 
-## Watch out
+The 34 px header shows the machine, current folder, **Move to tab** or **Go to tab**, settings and ×. The path follows `foreground.cwd` with the launch directory as fallback. Only local home paths use `~`. Long paths keep their ends visible.
 
-- Write `mod.json` (`"place": "none"`) before `main.js`: a new mod folder without it is docked into the shown layout on first sight.
-- A layout overlay sends Esc to its terminal, so the dialog needs its own way out: the shortcut and the × button.
-- `cx.bind_keys` adds to the app-wide keymap and can't take bindings back: bind each chord once per app run (keep a module-level set), and decide conflicts from keys.json at the moment of the press, not from what was bound earlier.
-- Never bind `ctrl-alt-shift-escape`: it is Herdr's escape hatch. `rebind` refuses it.
-- Any edit of keys.json makes the whole file the person's: Herdr stops merging new default shortcuts into it. Write it only when the person records a shortcut, and say so.
-- A `window` overlay is dragged by any press the mod doesn't stop: stop `mouse_down` on the card's buttons.
-- With a non-Latin keyboard layout `` ctrl-` `` may not reach Herdr as that chord; recording in settings uses whatever the layout produces.
-- `--rm` removes the shell's record when it exits; a reboot or a herdr-core restart ends it.
-- Match both the name and the labels. hc names allow 1–32 characters from `a-z 0-9 - _`, hence the hash. The exact folder label disambiguates a hash collision. `hc ls` omits labels, so use `hc get` for ownership checks.
-- Decide the folder in the launcher's `init`: the launcher window doesn't take focus, so `focused()` is still the pane underneath.
-- Don't call `hc ls` on every open: a process round trip is ~90 ms of visible delay, and `terminals()` already has the list.
-- Never type `cd` into an existing shell: it would break a half-typed command or land in a running program.
+### Find a running session
 
-## Done when
+Click the path to open a 680 px dialog with a focused search field. The checked row is the shell under the picker. Each row shows the starting and current directories, foreground program, full terminal address and an end action or protection status. Hover for unabridged values. The shared shell is marked **Shared**. The first nine rows fit before scrolling.
 
-- `herdr-app check ~/.config/herdr-app/mods/quick-terminal` passes, `npm test` passes, and `herdr-app status` lists no errors.
-- From a terminal pane, the shortcut opens the dialog with the cursor in the shell; pressing it again hides it and typing goes back to the same pane. A half-typed command survives hide and reopen. Esc reaches Vim or fzf inside it.
-- Start `sleep 5; echo done`, hide, switch space, reopen: the same terminal address and the output are there. Several fast presses never start a second shell (`hc ls --label mod=quick-terminal`).
-- `exit` or End shell closes everything; the next open starts a fresh shell.
-- With the checkbox on, opening from tabs in two folders gives two shells (`hc ls --label mod=quick-terminal` shows both names, and `hc get <address>` shows the folder label), each opening in its folder; going back shows the first one's output. From a terminal on another machine the shared shell opens. The first click on End N others leaves every shell running. Confirm within five seconds with the same targets to leave only the shown shell. After the deadline or a target change, it takes two clicks again.
-- A new starting folder applies to the next shell only. With the starting folder deleted, the can't-start card appears and both recovery buttons work.
-- Recording a free chord saves it to `global` and it toggles the terminal from terminal focus; a chord used by a terminal or layout binding is refused with its section named and nothing else in keys.json changes; pressing the current shortcut ends recording without writing.
-- In a space on another machine the header shows `Local`. The header follows the theme and shortens the home folder.
+Search is case-insensitive across original and current paths, their displayed forms, program and ID. Arrow keys move the highlight and reveal offscreen rows. Enter or a click opens that exact terminal, including a busy one, without restarting its program. Escape and selecting the current session close just the picker. Closing a shell from its row never selects it.
+
+### Choose a machine and folder
+
+Both options start off. The gear opens settings. New launches use the selected preferences.
+
+| Preference | Behavior |
+| --- | --- |
+| Both off | One shared local shell across all spaces. It starts in the chosen local folder, initially the user's home. |
+| **Open in the focused terminal's folder** | One shell per launch folder on the selected machine. Use the focused terminal's current path, then its foreground path, then its launch path. With no suitable focused terminal or path, use the shared shell. |
+| **Use the current space's machine** | A local space uses this computer. A remote space uses its own core. Every machine has a separate shared shell and separate folder shells. The folder option still applies. |
+
+The header identifies **Local** or **Remote · host**. Without explicit opt-in, a remote space still gets a local shell and its remote folder is ignored. With opt-in, resolve `focused().space` against `spaces()` or use the active space if there is no focused ID. A remote machine must have a matching ready entry in `machines()`. A missing space, ambiguous host or unavailable machine stops the operation. Retry stays on the same host. Reopening after a space change uses the new space.
+
+### Move a session into a tab
+
+When a pane already exists, focus it by its explicit pane ID. Otherwise choose a space on the terminal's machine and request `terminal.keep` with the full address and `place: "tab"`. The existing program, working directory and terminal ID stay intact.
+
+The command returns `null` before Herdr finishes the move. Keep the dialog open and protect the pending address. Check `panes()` every 125 ms for up to five seconds. A match requires the full address. Only a new single-pane tab in the destination space that still has the generated terminal name can be renamed to the current folder's basename. Leave existing tabs and custom names alone. Focus the verified pane and close the overlay. On timeout or host loss clear the pending state and show the error with the shell still accessible. Closing the header cancels the timer.
+
+### Finish work safely
+
+**End** on a row, **End shell** and **End N others** in settings all require a second click within five seconds. The bulk action works only on eligible sessions from the displayed machine, excluding the current address. Hover to inspect the proposed list. Only an identifiable shell at the foreground qualifies. Busy programs, missing process details, nested shells, agent reports and known dependent children are protected. Sessions in tabs, marked for keep, carrying Herdr's space or tab labels, or being transferred stay out of end actions.
+
+The confirmation records the action and each terminal's address, name, folder label, foreground program and PID. A different target set or foreground cancels it. Recheck ownership, foreground and tab state with a fresh `hc get --json <address>` and the live app model before each `hc kill <address>`. If verification fails, skip that target and report the error. These are separate core requests. A shell at a prompt can still hold background jobs. There is no automatic cleanup by age.
+
+### Recover from an error
+
+When a local folder is unavailable, the launcher shows the failed path and reason. **Return to …** explicitly reopens an existing shared shell at its actual current path. **Choose folder** uses the local picker and saves the local starting folder. **Open in home** uses the local home. These actions open a separate folder session when a shared shell already exists. An initial shared launch can recover as the shared shell. If a matching folder shell has moved elsewhere, surface its real path instead of silently opening it. Never send `cd` or any other input to a running program.
+
+Remote errors show the host and a same-host retry. Local folder controls stay hidden. A remote shared launch omits `--cwd` so the target core chooses its own home.
+
+### Record a key
+
+Click the shortcut button and press a chord with Ctrl, Alt or Command, or a function key. Escape cancels. The recorder shadows app bindings only in its own key context. Register each chord once per app run. Preserve Herdr's `ctrl-alt-shift-escape` escape hatch.
+
+Read the current app home's `keys.json` for every recording. A free chord replaces this mod's bindings in all sections with the new global binding. The same shortcut makes no edit. Use the original text as the expected version on write and retry a concurrent edit once. Before each write check that the same recording is still active, including after a delayed read, dialog closure or another recording.
+
+## Implementation notes
+
+- `main.js` uses four views of the same mod. The launcher owns the terminal layout. Its header opens one picker or settings panel. Replacing the terminal updates the launcher's dialog ID before closing the old one, so a stale header cannot close the replacement. Closing either the current header or the launcher also dismisses nested panels. The picker releases its input and scroll state on close. Event, task and timer callbacks use their own contexts.
+- `session.js` scopes sessions by machine, live state, exact name and labels. The shared shell is `herdr-quick-terminal` with `mod=quick-terminal` and no folder label. Folder sessions are `quick-terminal-<eight hex digits>` using the existing FNV-1a path hash. They require both the mod label and the exact `folder=<path>` label so a hash collision cannot claim another shell.
+- Launch with `hc run --bg --json --no-parent --rm`, an optional `--on <machine>`, the name and labels, and `--cwd <path>` when applicable. Pass separate arguments. The core chooses the shell. A name conflict permits a lookup with `hc ls --json --label mod=quick-terminal`. The CLI's run and list summaries omit labels. Verify every new or race-winning address with `hc get --json`.
+- On a remote machine such as `qt-lab`, both run and get return a qualified address such as `qt-lab/t1`. The name and folder label remain unqualified. Reject bare, mismatched and malformed addresses. Never use a local ID to recover from a remote error. Recheck the machine scope before subsequent requests, attachment, transfer and end actions.
+- `shortcut.js` handles key conflicts and conditional writes. The shared settings are `quick-terminal.folder`, `quick-terminal.follow` and `quick-terminal.remote`. Opening or searching does not edit the keymap.
+
+## Verification
+
+Run `npm test` with Node.js 20.6 or newer. Tests use Node's test runner without third-party dependencies. The view tests load the real mod with mocked Herdr and GPUI modules, including independent callback contexts, nested overlays, transfer timers and delayed reads. All terminal commands in the tests are simulated.
+
+For an isolated checker run, copy the mod into a temporary app home first. The checker generates editor files beside that copy.
+
+```sh
+scratch=$(mktemp -d)
+mkdir -p "$scratch/mods/quick-terminal"
+cp mods/quick-terminal/*.js mods/quick-terminal/*.svg mods/quick-terminal/mod.json "$scratch/mods/quick-terminal/"
+HERDR_APP_HOME="$scratch" herdr-app check "$scratch/mods/quick-terminal"
+```
+
+For a live review, use disposable test sessions and a separate app home.
+
+- Toggle the overlay with the existing key and the palette. Verify program input, output and focus survive hiding. Esc reaches the terminal program when the picker is closed.
+- Open from two folders. Change directories in one shell, search either path, then use arrows and Enter to return to its existing process. Check a long shared prefix, an empty result and a list longer than nine rows.
+- Move the running session into a tab. Check its address and output, then reopen the overlay and use **Go to tab**. Verify an existing tab name stays intact.
+- Check **Protected** and **In tab** on ineligible rows. Exercise foreground swaps, failed checks, timeouts, machine isolation and keymap cancellation in the mocks.
+- Verify that local recovery offers a return to the shared shell and opens the requested directory separately. No action should type into the old shell.
